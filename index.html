@@ -125,8 +125,9 @@ let lastSelection = null;
 const dbgLog = [];
 
 const norm = s => String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]/g, "");
+const safeJson = (x, sp) => JSON.stringify(x, (k, v) => typeof v === "bigint" ? v.toString() : v, sp);
 const baseName = s => String(s == null ? "" : s).split("#")[0].trim();
-function log(...a) { dbgLog.push(a.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ")); if (dbgLog.length > 80) dbgLog.shift(); if ($("dbg").checked) renderDbg(); }
+function log(...a) { dbgLog.push(a.map(x => typeof x === "string" ? x : safeJson(x)).join(" ")); if (dbgLog.length > 80) dbgLog.shift(); if ($("dbg").checked) renderDbg(); }
 function renderDbg(extra) { $("dbgOut").textContent = (extra ? extra + "\n\n" : "") + dbgLog.join("\n"); }
 $("dbg").addEventListener("change", () => { $("dbgOut").classList.toggle("hidden", !$("dbg").checked); renderDbg(); });
 
@@ -255,7 +256,7 @@ function flat(propsets) {
 function parseElement(op, modelId) {
   const f = flat(op.properties);
   const get = n => { const h = f.find(x => x.n === n && x.value != null && String(x.value).trim() !== ""); return h ? h.value : undefined; };
-  const productTxt = op.product ? JSON.stringify(op.product) : "";
+  let productTxt = ""; try { productTxt = op.product ? safeJson(op.product) : ""; } catch (e) {}
   return {
     modelId, id: op.id, cls: op.class,
     number: get("02anumber"),
@@ -395,7 +396,7 @@ async function refreshSelection() {
     let el = elements.get(first.modelId + ":" + id);
     if (el && $("dbg").checked) {
       const raw = await API.viewer.getObjectProperties(first.modelId, [id]);
-      renderDbg("RAW properties of selected object:\n" + JSON.stringify(raw, null, 1).slice(0, 6000));
+      renderDbg("RAW properties of selected object:\n" + safeJson(raw, 1).slice(0, 6000));
     }
     renderSelection(el, total);
   } catch (e) { log("selection error", e.message); }
