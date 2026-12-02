@@ -1,0 +1,8 @@
+{
+  "title": "Production status",
+  "url": "https://abdtimo.github.io/production-status/index.html",
+  "icon": "https://abdtimo.github.io/production-status/icon.svg",
+  "description": "Colorize the model by production status and show production info per element",
+  "extensionType": ["3dviewer"],
+  "enabled": true
+}
