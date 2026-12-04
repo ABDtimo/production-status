@@ -85,11 +85,11 @@
    ===================================================================== */
 const CFG = {
   MODEL_NAME_FILTER: "DEBLAERE",                       // only active for models whose name contains this (case-insensitive)
-  FOLDER_PATH: ["03. DEBLAERE", "03. DEBLAERE - Modellen"], // folder where the production Excel is stored
+  FOLDER_PATH: ["03. DEBLAERE", "00. DEBLAERE - Trimble Connect", "00. Werkbon"], // folder where the production Excel is stored
   EXCEL_NAME_CONTAINS: "werkbon productie",            // the newest .xlsx in the folder whose name contains this text is used
   LOGO_URL: "assets/logo.png",                         // put your logo here (relative to this page) or use a full URL
-  // Excel columns (0-based: A=0, B=1, ... J=9, M=12, P=15)
-  COL: { name: 1, prodDate: 9, status: 12, delivery: 15 },
+  // Excel columns (0-based: A=0, B=1, ... J=9, M=12, O=14, P=15)
+  COL: { name: 1, prodDate: 9, status: 12, freight: 14, delivery: 15 },
   FIRST_DATA_ROW: 2,                                   // row 1 = header
   FALLBACK_CONCRETE_TEXT: /concrete\/c/i,              // "Kwaliteit" = CONCRETE/C*
   FALLBACK_TYPE: "prefab",                             // 04a. Type
@@ -102,6 +102,7 @@ const STATUS = {
   inProd:    { label: "In production",      color: "#FFD600", rank: 1 },
   ready:     { label: "Production ready",   color: "#4CAF50", rank: 2 },
   delivered: { label: "Delivery on site",   color: "#2196F3", rank: 3 },
+  onHold:    { label: "On hold",           color: "#E53935", rank: -3 },
   unknown:   { label: "Unknown status",     color: "#9C27B0", rank: -1 },
   other:     { label: "Other elements",     color: "#9E9E9E", rank: -2 }
 };
@@ -223,6 +224,7 @@ function parseDate(v) {
   }
   return String(v);
 }
+const cellText = v => (v == null) ? "" : String(v).trim();
 
 function parseExcel(buf) {
   const wb = XLSX.read(buf, { type: "array", cellDates: true });
@@ -234,7 +236,8 @@ function parseExcel(buf) {
     if (full == null || String(full).trim() === "") continue;
     const rawStatus = r[CFG.COL.status] == null ? "" : String(r[CFG.COL.status]).trim();
     const key = STATUS_MAP[rawStatus.toLowerCase()] || "unknown";
-    const row = { fullName: String(full).trim(), status: key, rawStatus, prodDate: parseDate(r[CFG.COL.prodDate]), delivery: parseDate(r[CFG.COL.delivery]) };
+    const row = { fullName: String(full).trim(), status: key, rawStatus, prodDate: parseDate(r[CFG.COL.prodDate]),
+                  freight: cellText(r[CFG.COL.freight]), delivery: parseDate(r[CFG.COL.delivery]) };
     const k = baseName(full).toLowerCase();
     if (!map.has(k)) map.set(k, []);
     map.get(k).push(row); n++;
@@ -261,8 +264,9 @@ function parseElement(op, modelId) {
     modelId, id: op.id, cls: op.class,
     number: get("02anumber"),
     info: { name: get("01name"), number: get("02anumber"), material: get("03amaterial"), length: get("05blength"),
-            width: get("05cwidth"), height: get("05dheight"), area: get("06aareaplan"), weight: get("08weight") },
+            width: get("05cwidth"), height: get("05dheight"), area: get("06aareaplan"), weight: get("08bweightassembly") },
     type: get("04atype"), info2: get("04cinformation2"),
+    onHold: f.some(x => (x.n === "abdelementstatus" || (x.n === "status" && norm(x.set).includes("abdelement"))) && /^on\s*hold$/i.test(String(x.value == null ? "" : x.value).trim())),
     concrete: f.some(x => CFG.FALLBACK_CONCRETE_TEXT.test(String(x.value))) || CFG.FALLBACK_CONCRETE_TEXT.test(productTxt)
   };
 }
@@ -292,6 +296,7 @@ function lookupRows(el) {
 }
 function classify(el) {
   const rows = lookupRows(el);
+  if (el.onHold) return { key: "onHold", rows: rows && rows.length ? rows : null };
   if (rows && rows.length) {
     // several Excel rows for one element (K0.05#1, #2...) -> show the least advanced status
     return { key: rows.reduce((m, r) => STATUS[r.status].rank < STATUS[m].rank ? r.status : m, rows[0].status), rows };
@@ -302,12 +307,18 @@ function classify(el) {
 }
 
 function buildGroups() {
-  groups = {}; counts = {}; const used = new Set();
+  groups = {}; counts = {}; const used = new Set(); const numKey = new Map();
   for (const el of elements.values()) {
     const c = classify(el); el._cls = c;
     ((groups[c.key] = groups[c.key] || {})[el.modelId] = (groups[c.key][el.modelId] || [])).push(el.id);
-    if (el.number) { counts[c.key] = (counts[c.key] || 0) + 1; if (c.rows) used.add(baseName(el.number).toLowerCase()); }
+    if (el.number) {
+      const k = baseName(el.number).toLowerCase();
+      const prev = numKey.get(k);                                  // count every element number only once; ON HOLD wins
+      if (prev === undefined || (c.key === "onHold" && prev !== "onHold")) numKey.set(k, c.key);
+      if (c.rows) used.add(k);
+    }
   }
+  for (const key of numKey.values()) counts[key] = (counts[key] || 0) + 1;
   const missing = [...excel.map.keys()].filter(k => !used.has(k));
   renderLegend(missing);
 }
@@ -336,13 +347,13 @@ async function resetColors() {
    UI rendering
    ===================================================================== */
 function renderLegend(missing) {
-  const order = ["notInProd", "inProd", "ready", "delivered"];
+  const order = ["notInProd", "inProd", "ready", "delivered", "onHold"];
   if (counts.unknown) order.push("unknown");
   order.push("other");
   $("legend").innerHTML = order.map(k =>
     '<div><span class="chip" style="background:' + STATUS[k].color + '"></span>' + STATUS[k].label +
     '<span class="n">' + (counts[k] || 0) + '</span></div>').join("");
-  let note = "Counts = elements with a number in the model.";
+  let note = "Counts = unique element numbers in the model.";
   if (missing && missing.length) note += " " + missing.length + " Excel row(s) not found in model.";
   if (counts.unknown) note += " Some Excel statuses are not recognised.";
   $("legendNote").textContent = note;
@@ -358,6 +369,7 @@ function renderSelection(el, count) {
   $("sel").className = "";
   const c = el._cls || classify(el);
   let h = "";
+  if (c.key === "onHold") h += '<div style="margin-bottom:8px"><span class="badge" style="background:' + STATUS.onHold.color + ';color:#fff">ON HOLD</span></div>';
   if (c.rows) {
     h += '<div class="sub" style="margin-top:0">Production info</div>';
     c.rows.forEach((r, i) => {
@@ -365,6 +377,7 @@ function renderSelection(el, count) {
       h += '<table><tr><td>Production status</td><td><span class="badge" style="background:' + STATUS[r.status].color + '">' +
         esc(r.status === "unknown" ? r.rawStatus : STATUS[r.status].label) + '</span></td></tr>' +
         '<tr><td>Production date</td><td>' + txt(r.prodDate) + '</td></tr>' +
+        '<tr><td>Freight number</td><td>' + txt(r.freight) + '</td></tr>' +
         '<tr><td>Delivery date</td><td>' + txt(r.delivery) + '</td></tr></table>';
     });
   }
@@ -377,7 +390,7 @@ function renderSelection(el, count) {
     '<tr><td>Width (mm)</td><td>' + fmt(i.width, 0) + '</td></tr>' +
     '<tr><td>Height (mm)</td><td>' + fmt(i.height, 0) + '</td></tr>' +
     '<tr><td>Area (m²)</td><td>' + fmt(i.area, 2) + '</td></tr>' +
-    '<tr><td>Weight (kg)</td><td>' + fmt(i.weight, 1) + '</td></tr></table>';
+    '<tr><td>Weight assembly (kg)</td><td>' + fmt(i.weight, 1) + '</td></tr></table>';
   if (count > 1) h += '<div class="small" style="margin-top:8px">' + count + ' objects selected – showing the first.</div>';
   $("sel").innerHTML = h;
 }
