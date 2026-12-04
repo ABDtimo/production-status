@@ -97,6 +97,17 @@ const CFG = {
   MASTER_API: "https://app.connect.trimble.com/tc/api/2.0"
 };
 
+// Elements whose "01. Name" contains one of these texts (case-insensitive) are ALWAYS "Other elements"
+// and are never counted in the legend (embedded parts, anchors, inserts, ...).
+const EXCLUDE_NAMES = [
+  "PREDAL", "RANDPLAAT", "OPGIETBUIS", "STBX", "STABOX", "STREKMETAAL", "PVC-BUISJE", "VEMO",
+  "BUISDOORVOER", "ISOLATIE", "ANKERHULS", "FIXATIEHULS", "LOOPBOX", "LOOP", "HIJS", "ZWIJNESTAART",
+  "GOLFANKER", "SCHOCK", "PLAT", "KOGELKOP", "GEVELPLAATANKER", "DRUKBOUT", "COUPLER", "ANKER", "HALFEN-HTA",
+  "STORTZIJDE"
+];
+const EXCLUDE_UPPER = EXCLUDE_NAMES.map(s => s.toUpperCase());
+const isExcludedName = name => { const n = String(name == null ? "" : name).toUpperCase(); return n !== "" && EXCLUDE_UPPER.some(x => n.includes(x)); };
+
 const STATUS = {
   notInProd: { label: "Not in production",  color: "#FF9800", rank: 0 },
   inProd:    { label: "In production",      color: "#FFD600", rank: 1 },
@@ -260,12 +271,14 @@ function parseElement(op, modelId) {
   const f = flat(op.properties);
   const get = n => { const h = f.find(x => x.n === n && x.value != null && String(x.value).trim() !== ""); return h ? h.value : undefined; };
   let productTxt = ""; try { productTxt = op.product ? safeJson(op.product) : ""; } catch (e) {}
+  const name = get("01name");
   return {
     modelId, id: op.id, cls: op.class,
     number: get("02anumber"),
-    info: { name: get("01name"), number: get("02anumber"), material: get("03amaterial"), length: get("05blength"),
+    info: { name, number: get("02anumber"), material: get("03amaterial"), length: get("05blength"),
             width: get("05cwidth"), height: get("05dheight"), area: get("06aareaplan"), weight: get("08bweightassembly") },
     type: get("04atype"), info2: get("04cinformation2"),
+    excluded: isExcludedName(name),
     onHold: f.some(x => (x.n === "abdelementstatus" || (x.n === "status" && norm(x.set).includes("abdelement"))) && /^on\s*hold$/i.test(String(x.value == null ? "" : x.value).trim())),
     concrete: f.some(x => CFG.FALLBACK_CONCRETE_TEXT.test(String(x.value))) || CFG.FALLBACK_CONCRETE_TEXT.test(productTxt)
   };
@@ -295,6 +308,7 @@ function lookupRows(el) {
   return excel.map.get(baseName(el.number).toLowerCase()) || null;
 }
 function classify(el) {
+  if (el.excluded) return { key: "other", rows: null };          // excluded names: always "Other elements"
   const rows = lookupRows(el);
   if (el.onHold) return { key: "onHold", rows: rows && rows.length ? rows : null };
   if (rows && rows.length) {
@@ -307,10 +321,12 @@ function classify(el) {
 }
 
 function buildGroups() {
-  groups = {}; counts = {}; const used = new Set(); const numKey = new Map();
+  groups = {}; counts = {}; const used = new Set(); const numKey = new Map(); let excludedN = 0;
   for (const el of elements.values()) {
     const c = classify(el); el._cls = c;
     ((groups[c.key] = groups[c.key] || {})[el.modelId] = (groups[c.key][el.modelId] || [])).push(el.id);
+    if (el.excluded) { excludedN++; continue; }                    // never counted
+    if (c.key === "other") continue;                               // "Other elements" are not counted
     if (el.number) {
       const k = baseName(el.number).toLowerCase();
       const prev = numKey.get(k);                                  // count every element number only once; ON HOLD wins
@@ -319,6 +335,7 @@ function buildGroups() {
     }
   }
   for (const key of numKey.values()) counts[key] = (counts[key] || 0) + 1;
+  log("excluded objects (by name)", excludedN);
   const missing = [...excel.map.keys()].filter(k => !used.has(k));
   renderLegend(missing);
 }
@@ -352,8 +369,8 @@ function renderLegend(missing) {
   order.push("other");
   $("legend").innerHTML = order.map(k =>
     '<div><span class="chip" style="background:' + STATUS[k].color + '"></span>' + STATUS[k].label +
-    '<span class="n">' + (counts[k] || 0) + '</span></div>').join("");
-  let note = "Counts = unique element numbers in the model.";
+    (k === "other" ? "" : '<span class="n">' + (counts[k] || 0) + '</span>') + '</div>').join("");
+  let note = "Counts = unique element numbers in the model (embedded parts excluded).";
   if (missing && missing.length) note += " " + missing.length + " Excel row(s) not found in model.";
   if (counts.unknown) note += " Some Excel statuses are not recognised.";
   $("legendNote").textContent = note;
