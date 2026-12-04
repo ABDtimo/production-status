@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Production status</title>
 <style>
-  :root { --bd:#d9dde3; --mut:#6b7380; --bg:#fff; --txt:#1f2933; }
+  :root { --bd:#d9dde3; --mut:#6b7380; --bg:#fff; --txt:#1f2933; --brand-red:#E30613; }
   * { box-sizing:border-box; }
   body { margin:0; font:13px/1.4 "Segoe UI",Roboto,Arial,sans-serif; color:var(--txt); background:var(--bg); }
-  header { padding:12px 14px; border-bottom:1px solid var(--bd); display:flex; align-items:center; gap:10px; }
-  header img { max-height:34px; max-width:140px; }
-  header h1 { font-size:15px; margin:0; font-weight:600; }
+  header { padding:14px 14px 10px; border-bottom:2px solid var(--brand-red); display:flex; flex-direction:column; align-items:flex-start; gap:8px; }
+  header img { display:block; width:100%; max-width:240px; height:auto; }
+  header h1 { font-size:13px; margin:0; font-weight:600; color:var(--mut); text-transform:uppercase; letter-spacing:.06em; }
   section { padding:12px 14px; border-bottom:1px solid var(--bd); }
   h2 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); margin:0 0 8px; }
   .row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
@@ -44,7 +44,7 @@
 <body>
 
 <header>
-  <img id="logo" alt="" onerror="this.style.display='none'">
+  <img id="logo" src="assets/logo.png" alt="Deblaere Algemene Bouw" onerror="this.style.display='none'">
   <h1>Production status</h1>
 </header>
 
@@ -87,7 +87,7 @@ const CFG = {
   MODEL_NAME_FILTER: "DEBLAERE",                       // only active for models whose name contains this (case-insensitive)
   FOLDER_PATH: ["03. DEBLAERE", "00. DEBLAERE - Trimble Connect", "00. Werkbon"], // folder where the production Excel is stored
   EXCEL_NAME_CONTAINS: "werkbon productie",            // the newest .xlsx in the folder whose name contains this text is used
-  LOGO_URL: "assets/logo.png",                         // put your logo here (relative to this page) or use a full URL
+  LOGO_URL: "assets/logo.png",                         // logo file in the repo (relative to this page) or a full URL
   // Excel columns (0-based: A=0, B=1, ... J=9, M=12, O=14, P=15)
   COL: { name: 1, prodDate: 9, status: 12, freight: 14, delivery: 15 },
   FIRST_DATA_ROW: 2,                                   // row 1 = header
@@ -485,7 +485,7 @@ function onEvent(event, args) {
 }
 
 (async function boot() {
-  $("logo").src = CFG.LOGO_URL;
+  if (CFG.LOGO_URL && $("logo").getAttribute("src") !== CFG.LOGO_URL) $("logo").src = CFG.LOGO_URL;
   try {
     API = await TrimbleConnectWorkspace.connect(window.parent, onEvent, 30000);
     try { project = await API.project.getProject(); } catch (e) { project = await API.project.getCurrentProject(); }
