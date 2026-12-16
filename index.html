@@ -91,7 +91,8 @@ const CFG = {
   // Excel columns (0-based: A=0, B=1, ... J=9, M=12, O=14, P=15)
   COL: { name: 1, prodDate: 9, status: 12, freight: 14, delivery: 15 },
   FIRST_DATA_ROW: 2,                                   // row 1 = header
-  FALLBACK_CONCRETE_TEXT: /concrete\/c/i,              // "Kwaliteit" = CONCRETE/C*
+  FALLBACK_CONCRETE_TEXT: /^\s*(concrete\/)?c\d/i,    // "03a. Material" = concrete class: C30/37 or CONCRETE/C30/37
+  ON_HOLD_FIELDS: ["Production - status", "ABD_ELEMENT-STATUS"], // IFC field (set ABD - STRUCTURAL); 2nd name = older IFC exports
   FALLBACK_TYPE: "prefab",                             // 04a. Type
   FALLBACK_EXCLUDE_INFO2: "architectonisch beton",     // 04c. Information2 must NOT be this
   MASTER_API: "https://app.connect.trimble.com/tc/api/2.0"
@@ -138,6 +139,7 @@ const dbgLog = [];
 
 const norm = s => String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]/g, "");
 const safeJson = (x, sp) => JSON.stringify(x, (k, v) => typeof v === "bigint" ? v.toString() : v, sp);
+const ON_HOLD_KEYS = CFG.ON_HOLD_FIELDS.map(norm);
 const baseName = s => String(s == null ? "" : s).split("#")[0].trim();
 function log(...a) { dbgLog.push(a.map(x => typeof x === "string" ? x : safeJson(x)).join(" ")); if (dbgLog.length > 80) dbgLog.shift(); if ($("dbg").checked) renderDbg(); }
 function renderDbg(extra) { $("dbgOut").textContent = (extra ? extra + "\n\n" : "") + dbgLog.join("\n"); }
@@ -270,7 +272,6 @@ function flat(propsets) {
 function parseElement(op, modelId) {
   const f = flat(op.properties);
   const get = n => { const h = f.find(x => x.n === n && x.value != null && String(x.value).trim() !== ""); return h ? h.value : undefined; };
-  let productTxt = ""; try { productTxt = op.product ? safeJson(op.product) : ""; } catch (e) {}
   const name = get("01name");
   return {
     modelId, id: op.id, cls: op.class,
@@ -279,8 +280,8 @@ function parseElement(op, modelId) {
             width: get("05cwidth"), height: get("05dheight"), area: get("06aareaplan"), weight: get("08bweightassembly") },
     type: get("04atype"), info2: get("04cinformation2"),
     excluded: isExcludedName(name),
-    onHold: f.some(x => (x.n === "abdelementstatus" || (x.n === "status" && norm(x.set).includes("abdelement"))) && /^on\s*hold$/i.test(String(x.value == null ? "" : x.value).trim())),
-    concrete: f.some(x => CFG.FALLBACK_CONCRETE_TEXT.test(String(x.value))) || CFG.FALLBACK_CONCRETE_TEXT.test(productTxt)
+    onHold: f.some(x => ON_HOLD_KEYS.includes(x.n) && /^on\s*hold$/i.test(String(x.value == null ? "" : x.value).trim())),
+    concrete: CFG.FALLBACK_CONCRETE_TEXT.test(String(get("03amaterial") ?? ""))
   };
 }
 
